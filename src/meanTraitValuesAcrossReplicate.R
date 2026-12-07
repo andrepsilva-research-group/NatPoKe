@@ -17,10 +17,10 @@ message("Starting to average rasters across replicates")
 # species to find
 #target_species
 # specify the number of timesteps 
-timesteps <- seq(from = 350, to = 461)
+timesteps <- seq(from = 400, to = 511)
 # specify which traits to average
 traits_of_interrest <- c("abundance", "reproductionRate", "dispersalChange")
-#dirout <- "D:/metaRange_April26/Africa_ssp126_20260405/Outputs"
+dirout <- "E:/metaRange_May26/outputs/Europe+Asia_ssp126_20261128/Outputs"
 ##########
 # Step 2 # Average rasters specified above per species and timestep 
 ##########
