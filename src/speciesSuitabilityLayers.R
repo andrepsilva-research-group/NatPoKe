@@ -16,7 +16,7 @@ source("./src/customFunctions2.R")
 target_species <- gsub(" ", ".", target_species)
 
 ## target Coordinate Reference System (CRS) to project landscapes
-targetRegionCRS <- "ESRI:54030"
+targetRegionCRS <- "ESRI:54035" # Equal area
 ## scale values factor 
 scale_factor <- 1000
 
