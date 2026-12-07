@@ -54,8 +54,8 @@ for (i in seq_len(nrow(runs))) {
   runname <- paste(
     target_region,
     future_scenario,
-    "20261125",
-    #format(Sys.time(), "%Y%m%d"),
+    "20261207",
+    #format(ys.time(), "%Y%m%d"),
     sep = "_"
   )
   
@@ -84,8 +84,8 @@ for (i in seq_len(nrow(runs))) {
     
     target_species <- species_table |>
       dplyr::filter(
-        BIOME_NAME == target_biome,
-        CONTINENT  == target_region
+       BIOME_NAME == target_biome,
+       CONTINENT  == target_region
       ) |>
       dplyr::pull(sci_name) |>
       unique()
