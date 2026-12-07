@@ -57,7 +57,7 @@ if (target_region == "Europe") {
   target_region <- "Europe+Asia"
 }
 
-targetRegionCRS <- "ESRI:54030"
+targetRegionCRS <- "ESRI:54035"
 
 # select target species from dataframe to avoid errors
 target_species <- species_traits$Species # by default, this selects *all* species in the traits df
@@ -67,7 +67,7 @@ n_replicates <- 3 # total nº of replicates
 all_reps_list <- list() # list to save the .csv
 
 # burn-in
-burnin_t <- 350 # nº of years the model should consider
+burnin_t <- 400 # nº of years the model should consider
 
 # global setup options
 set_verbosity(2L) # 0L = silent, 1L = progress updates, 2L =  debug
@@ -84,7 +84,7 @@ iucn$sci_name <- gsub(" ", ".", iucn$sci_name)
 # Remove empty geometries
 iucn <- iucn[!is.empty(iucn), ]
 # Keep only extant distribution areas
-iucn <- iucn[iucn$presence %in% c(1,3),]
+iucn <- iucn[iucn$presence %in% c(1),]
 invisible(gc())
 
 for (replicateN in 1:n_replicates) {
@@ -215,10 +215,15 @@ for (replicateN in 1:n_replicates) {
   for (i in species_names) {
     species_sum_abundance[[i]] <- list(
       "n_abundance" = vector("numeric", sim$number_time_steps),
+      "n_abundance_bb" = vector("numeric", sim$number_time_steps),
       "mean_abundance" = vector("numeric", sim$number_time_steps),
+      "mean_abundance_bb" = vector("numeric", sim$number_time_steps),
       "mean_rrate" = vector("numeric", sim$number_time_steps),
+      "mean_rrate_bb" = vector("numeric", sim$number_time_steps),
       "mean_ccap" = vector("numeric", sim$number_time_steps),
-      "n_occupied" = vector("numeric", sim$number_time_steps)
+      "mean_ccap_bb" = vector("numeric", sim$number_time_steps),
+      "n_occupied" = vector("numeric", sim$number_time_steps),
+      "n_occupied_bb" = vector("numeric", sim$number_time_steps)
     )
   }
   
@@ -343,19 +348,34 @@ for (replicateN in 1:n_replicates) {
         }
 
         self$globals[[i]][["n_abundance"]][[self$get_current_time_step()]] <-
-          current_abu # for sps still alive save total abundance for each time step
+          current_abu # for sps still alive save total abundance for each time step, wihtin our target biome
+        
+        self$globals[[i]][["n_abundance_bb"]][[self$get_current_time_step()]] <-
+          full_landscape_abu # for sps still alive save total abundance for each time step for the whole landscaoes binding box area
         
         self$globals[[i]][["mean_abundance"]][[self$get_current_time_step()]] <-
-          mean(biome_abundance, na.rm = TRUE) # mean abundance of species in the landscape
+          mean(biome_abundance, na.rm = TRUE) # mean abundance of species within the target biome
+        
+        self$globals[[i]][["mean_abundance_bb"]][[self$get_current_time_step()]] <-
+          mean(current_abundance, na.rm = TRUE) # mean abundance of species in the landscape
         
         self$globals[[i]][["mean_rrate"]][[self$get_current_time_step()]] <-
-          mean(self[[i]]$traits[["reproductionRate"]][biome_cells], na.rm = TRUE) # mean reproduction rate
+          mean(self[[i]]$traits[["reproductionRate"]][biome_cells], na.rm = TRUE) # mean reproduction rate wihtin the biome
+        
+        self$globals[[i]][["mean_rrate_bb"]][[self$get_current_time_step()]] <-
+          mean(self[[i]]$traits[["reproductionRate"]], na.rm = TRUE) # mean reproduction rate across the whole landscape binding box area
         
         self$globals[[i]][["mean_ccap"]][[self$get_current_time_step()]] <-
-          mean(self[[i]]$traits[["carryingCapacity"]][biome_cells], na.rm = TRUE) # mean carrying capacity
+          mean(self[[i]]$traits[["carryingCapacity"]][biome_cells], na.rm = TRUE) # mean carrying capacity within the target biome
+        
+        self$globals[[i]][["mean_ccap_bb"]][[self$get_current_time_step()]] <-
+          mean(self[[i]]$traits[["carryingCapacity"]], na.rm = TRUE) # mean carrying capacity across the whole landscape binding box area
         
         self$globals[[i]][["n_occupied"]][[self$get_current_time_step()]] <-
-          sum(biome_abundance > 1, na.rm = TRUE) # sum up all cells occupied by each alive sps
+          sum(biome_abundance > 1, na.rm = TRUE) # sum up all cells occupied by each alive sps within the target biome
+        
+        self$globals[[i]][["n_occupied_bb"]][[self$get_current_time_step()]] <-
+          sum(current_abundance > 1, na.rm = TRUE) # sum up all cells occupied by each alive sps across the whole landscape binding box area
         
       }
     },
@@ -363,52 +383,29 @@ for (replicateN in 1:n_replicates) {
   )
   
   
-  # Saving biome-specific output rasters
-  
+  # saving results
   sim$add_process(
     process_name = "saving_traits",
     process_fun = function() {
+      # skip saving during the burn-in
+      if (self$get_current_time_step() < burnin_t) return(invisible(NULL))
       
       for (species in species_names) {
         
-        # Traits to save
-        traits_to_save <- c("abundance", "reproductionRate", "dispersalChange")
-        
-        # Store original full-landscape traits
-        original_traits <- lapply(traits_to_save,
-          function(trait) self[[species]]$traits[[trait]])
-        
-        names(original_traits) <- traits_to_save
-        
-        # Temporarily mask values outside the focal biome
-        for (trait in traits_to_save) {
-          
-          masked_trait <- self[[species]]$traits[[trait]]
-          
-          masked_trait[!biome_cells] <- NA
-          
-          self[[species]]$traits[[trait]] <- masked_trait
-        }
-        
-        # Save masked traits
-        results_paths <- save_species(self[[species]],
-          traits = traits_to_save,
+        # save all replicates
+        results_paths <- save_species(
+          # pass the species object
+          self[[species]],
+          # specify traits we want to save
+          traits = c("abundance", "reproductionRate", "dispersalChange"),
+          # a prefix for each time step
           prefix = paste0(sim$ID, sprintf("%03d", self$get_current_time_step()), "_"),
-          path = dirout, overwrite = TRUE)
+          # where should it be saved
+          path = dirout,
+          overwrite = TRUE
+        )
         
-        # Restore original full-landscape traits (this is because modify the
-        # underlying abundance matrix by applying the biome mask, would interfere
-        # with subsequent reproduction and dispersal events)
-        for (trait in traits_to_save) {
-          
-          self[[species]]$traits[[trait]] <-
-            original_traits[[trait]]
-        }
-        
-        # Keep track of output paths
-        self$globals$results_paths <-
-          c(self$globals$results_paths, results_paths)
-        
+        self$globals$results_paths <- c(self$globals$results_paths, results_paths)
       }
     },
     execution_priority = 6
@@ -431,10 +428,15 @@ for (replicateN in 1:n_replicates) {
   # save total number of individuals (TNIND) in the landscape for each species
   for (species in target_species) {
     df_list[[species]] <-  data.frame(sim$globals[[species]]$n_abundance,
+                                      sim$globals[[species]]$n_abundance_bb,
                                       sim$globals[[species]]$mean_abundance,
+                                      sim$globals[[species]]$mean_abundance_bb,
                                       sim$globals[[species]]$mean_rrate,
+                                      sim$globals[[species]]$mean_rrate_bb,
                                       sim$globals[[species]]$mean_ccap,
-                                      sim$globals[[species]]$n_occupied) %>% 
+                                      sim$globals[[species]]$mean_ccap_bb,
+                                      sim$globals[[species]]$n_occupied,
+                                      sim$globals[[species]]$n_occupied_bb) %>% 
       mutate(Scenario = future_scenario,
              biome = target_biome,
              region = target_region,
@@ -445,8 +447,9 @@ for (replicateN in 1:n_replicates) {
   
   # combine all species together
   TNIND_yr <- do.call(rbind, df_list)
-  colnames(TNIND_yr) <- c("TNIND", "MNIND", "mean_repRate", "mean_carrCap",
-                          "occupancy", "future_scenario", "biome", "region",
+  colnames(TNIND_yr) <- c("TNIND", "TNIND_bb", "MNIND", "MNIND_bb", "mean_repRate",
+                          "mean_repRate_bb", "mean_carrCap", "mean_carrCap_bb",
+                          "occupancy", "occupancy_bb", "future_scenario", "biome", "region",
                           "species", "timestep", "rep")
   
   # append the current replicate's data to the full list
